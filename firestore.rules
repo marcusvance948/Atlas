@@ -11,12 +11,21 @@ rules_version = '2';
 //                           send club updates and club announcements for approval
 //   Council members ....... marked StuCo on the list, or approved by the president; edit and approve
 //   President ............. everything, including the student list, tasks and approvals
+//   School admins ......... school staff on the president's school admin list (staff/<email>); same access as the
+//                           president, but not part of the council
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
     // The president's user ID (the site shows it after you sign in).
-    function isOwner() { return signedIn() && request.auth.uid == '4Dtjya2UUbdNGnynIZ8zCKRzfdT2'; }
+    function isPresident() { return signedIn() && request.auth.uid == '4Dtjya2UUbdNGnynIZ8zCKRzfdT2'; }
+    // Full access comes from the email alone, so Google must have confirmed it.
+    function staffPath() { return /databases/$(database)/documents/staff/$(myEmail()); }
+    function isSchoolAdmin() {
+      return signedIn() && request.auth.token.get('email_verified', false) == true
+        && exists(staffPath()) && get(staffPath()).data.get('level', '') == 'admin';
+    }
+    function isOwner() { return isPresident() || isSchoolAdmin(); }
 
     function signedIn() { return request.auth != null; }
     function myEmail() { return request.auth.token.email.lower(); }
@@ -56,6 +65,12 @@ service cloud.firestore {
     match /roster/{email} {
       allow read: if isCouncil() || (signedIn() && request.auth.token.email != null && email == myEmail());
       allow write: if isOwner();
+    }
+
+    // School staff: each person can read only their own row. The president's own access is fixed above, so nobody can remove it here.
+    match /staff/{email} {
+      allow get: if isOwner() || (signedIn() && request.auth.token.email != null && email == myEmail());
+      allow list, write: if isOwner();
     }
 
     // Student side, members only

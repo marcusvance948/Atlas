@@ -44,6 +44,11 @@
       user = u;
       if (u) {
         isOwner = !!OWNER_UID && u.uid === OWNER_UID;
+        // School admins (staff/<email>, kept by the president) get the president's access without being on council.
+        if (!isOwner && u.email && u.emailVerified) {
+          try { const s = await fs.doc("staff/" + u.email.toLowerCase()).get(); if (s.exists && s.data().level === "admin") isOwner = window.__schoolAdmin = true; }
+          catch (e) { console.warn("School admin check failed:", e); }
+        }
         try {
           const c = await fs.doc("config/access").get();
           const approved = (c.exists && c.data().approved) || {};
