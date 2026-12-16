@@ -1032,6 +1032,8 @@ const HINT={
 
 let db=null,U=null,canWrite=true,isEditor=false,taskMode=null,sugFilter="open",dbState="connecting",loaded=new Set();
 let me={id:null,name:"",email:null,avatarUrl:"",color:"#586179"},isPres=false;
+/* school staff with the president's access (isPres is true for them too) who are not on council: no profile, no council votes */
+let schoolAdmin=false,STAFF=[];
 let calCursor=firstOfMonth(new Date()),taskFilter="all",histFilter="all",selMeeting=null,selProposal=null,editing=null;
 const PROF={},asked=new Set(),autoTried=new Set();
 
@@ -1197,10 +1199,10 @@ function overview(){
   const myPlans=S.plans.filter(p=>p.title&&p.date&&!p.done&&planMine(p)&&p.date<=week).sort(planSort);
   const nothing=["members","events","tasks","bulletin","proposals","meetings"].every(c=>!S[c].length);
   let start="";
-  if(isPres&&W()&&dbState!=="connecting"&&(!myDoc()||nothing))start=`<section class="start"><div><h2>Set up your council, President</h2><ol><li>${myDoc()?"✓ Your profile is set up.":"Create your president profile."}</li>${window.__signIn?`<li>On Members → President controls, paste the student list from the Google Sheet. Rows marked yes in the StuCo column become council members.</li><li>Share the site link with students.</li>`:`<li>On Members, list the email addresses of approved council members.</li><li>Share this page with council members as Editors, and with the rest of the school as Viewers.</li>`}</ol></div><div class="acts">${nothing?`<button class="btn" data-act="sample">Load a sample council</button>`:""}${myDoc()?`<a class="btn primary" href="#members">Manage members</a>`:`<button class="btn primary" data-act="join">Create my profile</button>`}</div></section>`;
+  if(isPres&&!schoolAdmin&&W()&&dbState!=="connecting"&&(!myDoc()||nothing))start=`<section class="start"><div><h2>Set up your council, President</h2><ol><li>${myDoc()?"✓ Your profile is set up.":"Create your president profile."}</li>${window.__signIn?`<li>On Members → President controls, paste the student list from the Google Sheet. Rows marked yes in the StuCo column become council members.</li><li>Share the site link with students.</li>`:`<li>On Members, list the email addresses of approved council members.</li><li>Share this page with council members as Editors, and with the rest of the school as Viewers.</li>`}</ol></div><div class="acts">${nothing?`<button class="btn" data-act="sample">Load a sample council</button>`:""}${myDoc()?`<a class="btn primary" href="#members">Manage members</a>`:`<button class="btn primary" data-act="join">Create my profile</button>`}</div></section>`;
   /* what's waiting on me: votes I haven't cast, then approvals for the areas my position covers */
-  const cv=S.cvotes.filter(v=>v.phase==="voting"&&!(((v.votes||{})[me.id])||[]).length);
-  const pv=S.proposals.filter(p=>p.status==="voting"&&!(p.votes||{})[me.id]);
+  const cv=schoolAdmin?[]:S.cvotes.filter(v=>v.phase==="voting"&&!(((v.votes||{})[me.id])||[]).length);
+  const pv=schoolAdmin?[]:S.proposals.filter(p=>p.status==="voting"&&!(p.votes||{})[me.id]);
   const toAccept=mine.filter(x=>!x.st.accepted&&x.st.status==="todo");
   const n=(k,one,many)=>`${k} ${k===1?one:many}`;
   const needs=[
@@ -2766,7 +2768,7 @@ function cvCard(v){
     ${can?`<div class="reply-form"><input id="cvi-${v.id}" aria-label="Your idea" placeholder="Add an idea" maxlength="120"><button class="btn sm" data-act="cv-add" data-id="${v.id}">Add</button></div>`:""}
     ${can&&owner?`<div class="toolbar"><button class="btn primary" data-act="cv-phase" data-id="${v.id}" data-to="voting" ${ideas.length<2?"disabled":""}>Start voting</button><span class="sub">Each member will pick ${k===1?"one":k}.</span></div>`:""}`;
   else if(phase==="voting")body=`<p class="sub" style="margin:0">Pick ${k===1?"one":"up to "+k}. You've picked ${mine.length}. ${voters} member${voters===1?" has":"s have"} voted.</p>
-    <div class="opts">${ideas.map(x=>`<button class="opt" data-act="cv-vote" data-id="${v.id}" data-k="${esc(x.key)}" aria-pressed="${mine.includes(x.key)}" ${can?"":"disabled"}><span class="optlabel">${esc(x.text)}</span>${mine.includes(x.key)?`<span class="optpct">Your pick</span>`:""}</button>`).join("")}</div>
+    <div class="opts">${ideas.map(x=>`<button class="opt" data-act="cv-vote" data-id="${v.id}" data-k="${esc(x.key)}" aria-pressed="${mine.includes(x.key)}" ${can&&!schoolAdmin?"":"disabled"}><span class="optlabel">${esc(x.text)}</span>${mine.includes(x.key)?`<span class="optpct">Your pick</span>`:""}</button>`).join("")}</div>
     ${can&&owner?`<div class="toolbar"><button class="btn primary" data-act="cv-phase" data-id="${v.id}" data-to="closed">Close voting and show results</button><button class="btn ghost" data-act="cv-phase" data-id="${v.id}" data-to="ideas">Back to ideas</button></div>`:""}`;
   else{const ranked=ideas.map(x=>({...x,n:t[x.key]||0})).sort((a,b)=>b.n-a.n),cut=(ranked[k-1]||{}).n||0,tie=cut>0&&ranked.length>k&&(ranked[k]||{}).n===cut;
     body=`<ol class="cv-res">${ranked.map((x,i)=>`<li class="${x.n>0&&(i<k||x.n===cut)?"win":""}"><span>${esc(x.text)}</span><b>${x.n}</b></li>`).join("")}</ol>
@@ -3088,18 +3090,18 @@ function members(){
     else if(!mine)joinCard=`<section class="start"><div><h2>Join the council</h2><p class="sub" style="margin:8px 0 0">Create your member profile with a photo and a short description. If the president has approved your email address, you're approved automatically. Otherwise the president approves you by hand.</p></div><div class="acts"><button class="btn primary" data-act="join">Create my profile</button></div></section>`;
     else if(!isApproved(mine))joinCard=`<div class="banner">Your profile is waiting for approval. If your email is on the president's approved list, it goes through automatically the next time the president opens the site.</div>`;
   }
-  return head("","Members",(mine&&amMember()?`<button class="btn" data-act="edit-profile">Edit my profile</button>`:"")+(isPres&&W()?`${mine?"":`<button class="btn" data-act="join">Create my profile</button>`}<button class="btn primary" data-act="add-member">+ Add member without an account</button>`:""))+
+  return head("","Members",(mine&&amMember()?`<button class="btn" data-act="edit-profile">Edit my profile</button>`:"")+(isPres&&W()?`${mine||schoolAdmin?"":`<button class="btn" data-act="join">Create my profile</button>`}<button class="btn primary" data-act="add-member">+ Add member without an account</button>`:""))+
   joinCard+invitedHTML()+(isPres&&W()?presPanel()+permsPanel():"")+
   (ms.length?`<div class="people">${ms.map(m=>`<article class="person ${m.id===me.id?"me-card":""}"><div class="top">${avatar(m.id,"xl")}<div class="grow"><div class="title" style="font-size:17px">${esc(m.name)}${m.id===me.id?' <span class="muted" style="font-weight:400">(you)</span>':""}</div><div><span class="chip ${m.role==="President"?"accent":""}">${esc(m.role)}</span></div><div class="sub" style="margin-top:4px">${[m.grade?"Grade "+m.grade:"",m.committee].filter(Boolean).map(esc).join(", ")}</div></div></div>${m.bio?`<p>${esc(m.bio)}</p>`:""}<div class="stats"><span>Open tasks <b>${S.tasks.filter(t=>{const s=taskState(t);return s.owner===m.id&&s.status!=="done"}).length}</b></span><span>Attendance <b>${attRate(m.id)}</b></span>${m.manual?"<span>No account</span>":""}</div>${isPres&&W()?`<div><button class="btn sm ghost" data-act="edit-member" data-id="${m.id}">Edit</button></div>`:m.id===me.id?`<div><button class="btn sm ghost" data-act="edit-profile">Edit my profile</button></div>`:""}</article>`).join("")}</div>`
-  :empty("No members yet",isPres?"Create your own profile, list your members' email addresses below, then share the page with them.":"Council members appear here once the president approves them.",isPres?"join":null,"Create my profile",isPres&&W()));
+  :empty("No members yet",isPres?"Create your own profile, list your members' email addresses below, then share the page with them.":"Council members appear here once the president approves them.",isPres&&!schoolAdmin?"join":null,"Create my profile",isPres&&!schoolAdmin&&W()));
 }
 function permsPanel(){
   const roles=ROLES.filter(r=>r!=="President"),P=CFG.perms||{};
-  return`<section class="panel"><h2>Who can do what <span class="sub" style="font-weight:500">Only you see this. You can always do everything.</span></h2><div class="tablewrap"><table class="perms"><thead><tr><th>Position</th>${CAPS.map(([k,l])=>`<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>${roles.map((r,i)=>`<tr><td><b>${esc(r)}</b></td>${CAPS.map(([k,l])=>`<td><input type="checkbox" id="perm-${i}-${k}" data-role="${esc(r)}" data-cap="${k}" aria-label="${esc(r)}: ${esc(l)}" ${(P[r]||DEFAULT_CAPS).includes(k)?"checked":""}></td>`).join("")}</tr>`).join("")}</tbody></table></div><div class="toolbar"><button class="btn primary" data-act="perms-save">Save permissions</button><span class="sub">A member's position is the role you set on them, or the position in the StuCo column of the student list.</span></div></section>`}
+  return`<section class="panel"><h2>Who can do what <span class="sub" style="font-weight:500">Only the president and school admins see this. They can always do everything.</span></h2><div class="tablewrap"><table class="perms"><thead><tr><th>Position</th>${CAPS.map(([k,l])=>`<th>${esc(l)}</th>`).join("")}</tr></thead><tbody>${roles.map((r,i)=>`<tr><td><b>${esc(r)}</b></td>${CAPS.map(([k,l])=>`<td><input type="checkbox" id="perm-${i}-${k}" data-role="${esc(r)}" data-cap="${k}" aria-label="${esc(r)}: ${esc(l)}" ${(P[r]||DEFAULT_CAPS).includes(k)?"checked":""}></td>`).join("")}</tr>`).join("")}</tbody></table></div><div class="toolbar"><button class="btn primary" data-act="perms-save">Save permissions</button><span class="sub">A member's position is the role you set on them, or the position in the StuCo column of the student list.</span></div></section>`}
 function presPanel(){
   const pend=S.members.filter(d=>!isApproved(d));resolveIds(pend.map(d=>d.id));
   const nSample=SAMPLE_COLS.reduce((t,c)=>t+S[c].filter(d=>d.sample).length,0);
-  return`<section class="panel" style="display:flex;flex-direction:column;gap:14px"><h2>President controls <span class="sub" style="font-weight:500">Only you see this section</span></h2>
+  return`<section class="panel" style="display:flex;flex-direction:column;gap:14px"><h2>President controls <span class="sub" style="font-weight:500">Only the president and school admins see this section</span></h2>
     <div class="toolbar"><button class="btn primary" data-act="add-council">+ Add council member by email</button>${nSample?`<button class="btn ghost danger" data-act="clear-sample">Remove example data (${nSample} items)</button>`:""}</div>
     ${HOSTED?`<div class="banner" style="max-width:none">Anyone can read the bulletin, calendar, events and opportunities. Students sign in with Google to sign up, vote and send suggestions. Approving someone below makes them a council member who can edit.</div>`:`<div class="banner" style="max-width:none">How to share this page: give council members <b>Editor</b> access so they can make changes. Give everyone else at Avenues <b>Viewer</b> access. They see the bulletin, calendar and tasks, and nothing else. People you add as <b>Contributor</b> can also use the suggestion box.</div>`}
     <div class="grid2">
@@ -3108,13 +3110,21 @@ function presPanel(){
         <label style="margin-top:12px">Join requests</label>
         ${pend.length?`<ul class="list" style="margin:0">${pend.map(d=>{const em=PROF[d.id]&&PROF[d.id].email;return`<li>${avatar(d.id,"lg")}<div class="grow"><div class="title">${esc(d.name||"Unnamed")}</div><div class="sub">${em?esc(em):"Email not shared"}${em&&(ADMIN.emails||[]).includes(em.toLowerCase())?", on your approved list":""}</div></div><button class="btn sm good" data-act="approve" data-id="${d.id}">Approve</button><button class="btn sm ghost danger" data-act="decline" data-id="${d.id}">Decline</button></li>`}).join("")}</ul>`:`<span class="sub">No one is waiting for approval.</span>`}
       </div>
-    </div>${rosterPanel()}</section>`;
+    </div>${staffPanel()}${rosterPanel()}</section>`;
 }
 /* The approved email list is what gives council view. Every address on it gets a row on the student list marked
    StuCo, which is what the security rules and sign-in read, so it works for any Google account (a home address too)
    and before the person has a profile. Rows made only for this are marked extra and go away when the address is
    taken off the list. ADMIN.granted remembers what was last written. */
 let grantBusy=false,grantFailed=false;
+/* School admins: school staff (not council) with the president's access. One staff/<email> doc each; the rules read it. */
+function staffPanel(){if(!HOSTED)return"";return`<div class="field"><label for="staffEmails">School admins</label><textarea id="staffEmails" rows="3" placeholder="one email per line">${esc(STAFF.join("\n"))}</textarea><span class="sub">For school staff, not council members. They can do everything you can, including the student list, private emails and this section. They don't count in attendance or council votes. Take an address off and save to remove their access.</span><div><button class="btn sm primary" data-act="save-staff">Save school admins</button></div></div>`}
+async function saveStaff(){
+  const list=[...new Set($("#staffEmails").value.split(/[\s,;]+/).map(s=>s.trim().toLowerCase()).filter(Boolean))],bad=list.find(e=>!/^[^@\s\/]+@[^@\s\/]+\.[^@\s\/]+$/.test(e));
+  if(bad){toast(`"${bad}" doesn't look like an email address.`);return}
+  const add=list.filter(e=>!STAFF.includes(e)),gone=STAFF.filter(e=>!list.includes(e));if(!add.length&&!gone.length){toast("Nothing changed.");return}
+  if(!confirm([add.length?`Give full access to:\n${add.join("\n")}\n\nCheck the spelling. Whoever owns that address can see and change everything.`:"",gone.length?`Remove access for:\n${gone.join("\n")}`:""].filter(Boolean).join("\n\n")))return;
+  return save(async()=>{for(const e of add)await db.doc("staff/"+e).set({level:"admin",by:me.id,at:new Date().toISOString()});for(const e of gone)await db.doc("staff/"+e).delete()},"School admins saved",["updated the school admins","settings",""])}
 async function syncGrants(){
   if(!isPres||!db||grantBusy||grantFailed||!loaded.has("admin")||!adminExists)return;
   const emails=[...new Set((ADMIN.emails||[]).map(e=>String(e).trim().toLowerCase()).filter(e=>/^[^@\s\/]+@[^@\s\/]+\.[^@\s\/]+$/.test(e)))],done=ADMIN.granted;
@@ -3229,6 +3239,7 @@ const forms={
   meeting:()=>crud("meetings",{title:"Start a meeting",noun:"meeting",kind:"meeting",fields:[{id:"title",label:"Meeting name",required:true,full:true},{id:"date",label:"Date",type:"date",required:true},{id:"notes",label:"Notes",full:true}]}),
 };
 function joinForm(){
+  if(schoolAdmin)return;/* creating a profile as president would make them the council president */
   const d=myDoc();
   openForm({title:d?"Edit my profile":isPres?"Create your president profile":"Join the council",fields:PROFILE_FIELDS,values:d||{name:me.name||""},submitLabel:d?"Save":"Create profile",
     note:d||isPres?"":"The president approves new members. Your profile is visible to everyone who can open this page.",
@@ -3269,6 +3280,7 @@ document.addEventListener("click",async e=>{
     case"approve":{const d=S.members.find(x=>x.id===id);return save(()=>cfgSet(c=>{c.approved[id]=true}),"Member approved",["approved","member",d&&d.name])}
     case"decline":{const d=S.members.find(x=>x.id===id);return save(()=>db.doc("members/"+id).delete(),"Request declined",["declined","member",d&&d.name])}
     case"save-emails":{const list=[...new Set($("#emails").value.split(/[\s,;]+/).map(s=>s.trim().toLowerCase()).filter(s=>s.includes("@")))];grantFailed=false;const ok=await save(()=>db.doc("admin/access").set({...ADMIN,emails:list}),`Saved ${list.length} approved email${list.length===1?"":"s"}`,["updated the approved email list","settings",""]);if(ok){autoTried.clear()}return}
+    case"save-staff":return saveStaff();
     case"save-form":{const raw=$("#formurl").value.trim(),v=safeUrl(raw);if(raw&&!v){toast("Paste a full link that starts with https://");return}return save(()=>cfgSet(c=>{c.formUrl=v;delete c.school}),v?"Suggestion form link saved":"Suggestion form link removed",["updated the suggestion form link","settings",""])}
     case"signin":return window.__signIn&&window.__signIn();
     case"signout":return window.__signOut&&window.__signOut();
@@ -3687,11 +3699,12 @@ render();
   if(!window.claude||!window.claude.use){setStatus("offline");render();return}
   const[d,u]=await Promise.all([claude.use("db"),claude.use("user")]);
   db=d;U=u;LEAN=!!(db&&typeof db.query==="function");
-  if(u){const m=await u.me();me={id:m.id,name:m.name,email:m.email,avatarUrl:m.avatarUrl,color:m.color};isPres=!!m.isOwner;isEditor=!!m.canEdit||isPres;const c=await u.can("data.write");if(c===false)canWrite=false}
+  if(u){const m=await u.me();me={id:m.id,name:m.name,email:m.email,avatarUrl:m.avatarUrl,color:m.color};isPres=!!m.isOwner;schoolAdmin=isPres&&!!window.__schoolAdmin;isEditor=!!m.canEdit||isPres;const c=await u.can("data.write");if(c===false)canWrite=false}
   if(!db){setStatus("nodb");render();return}
   slowTimer=setTimeout(()=>{if(!subsReady())setStatus("slow")},10000);
   db.doc("config/access").onSnapshot(s=>{cfgExists=s.exists;CFG={approved:{},roles:{},school:"",president:null,...(s.exists?s.data():{})};subDone("config",s);render()},subFail);
   if(isPres)db.doc("admin/access").onSnapshot(s=>{adminExists=s.exists;ADMIN={emails:[],...(s.exists?s.data():{})};loaded.add("admin");render();syncGrants();autoApprove()},subFail);
+  if(isPres&&HOSTED)db.collection("staff").onSnapshot(s=>{STAFF=s.docs.map(d=>d.id).sort();render()},()=>{});
   if(!LEAN)COLS.filter(c=>isEditor||!COUNCIL_ONLY.includes(c)).forEach(c=>want(c,"all"));
   bootDone=true;setStatus("connecting");render();
 })();
