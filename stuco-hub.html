@@ -3118,7 +3118,7 @@ function presPanel(){
    taken off the list. ADMIN.granted remembers what was last written. */
 let grantBusy=false,grantFailed=false;
 /* School admins: school staff (not council) with the president's access. One staff/<email> doc each; the rules read it. */
-function staffPanel(){if(!HOSTED)return"";return`<div class="field"><label for="staffEmails">School admins</label><textarea id="staffEmails" rows="3" placeholder="one email per line">${esc(STAFF.join("\n"))}</textarea><span class="sub">For school staff, not council members. They can do everything you can, including the student list, private emails and this section. They don't count in attendance or council votes. Take an address off and save to remove their access.</span><div><button class="btn sm primary" data-act="save-staff">Save school admins</button></div></div>`}
+function staffPanel(){if(!window.__signIn)return"";return`<div class="field"><label for="staffEmails">School admins</label><textarea id="staffEmails" rows="3" placeholder="one email per line">${esc(STAFF.join("\n"))}</textarea><span class="sub">For school staff, not council members. They can do everything you can, including the student list, private emails and this section. They don't count in attendance or council votes. Take an address off and save to remove their access.</span><div><button class="btn sm primary" data-act="save-staff">Save school admins</button></div></div>`}
 async function saveStaff(){
   const list=[...new Set($("#staffEmails").value.split(/[\s,;]+/).map(s=>s.trim().toLowerCase()).filter(Boolean))],bad=list.find(e=>!/^[^@\s\/]+@[^@\s\/]+\.[^@\s\/]+$/.test(e));
   if(bad){toast(`"${bad}" doesn't look like an email address.`);return}
